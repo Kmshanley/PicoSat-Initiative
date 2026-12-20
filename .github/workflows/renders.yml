@@ -1,0 +1,68 @@
+# Renders every board with ci/render.sh for the board READMEs. Runs on main
+# replace the `renders` branch, which holds only the latest images in a single
+# commit: main is protected, and this keeps generated files out of its history.
+name: renders
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "Hardware/**"
+      - "!Hardware/**/*.md"
+      - ci/render.sh
+      - flake.nix
+      - flake.lock
+      - .github/workflows/renders.yml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: renders-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v31
+      - run: nix develop -c ci/render.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renders
+          path: out/
+
+  publish:
+    needs: render
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: renders
+          path: out/
+      - name: replace the renders branch
+        run: |
+          set -euo pipefail
+          # A re-run of an old run must not replace newer images.
+          git fetch --depth=1 origin main
+          if ! git diff --quiet "$GITHUB_SHA" FETCH_HEAD -- \
+            Hardware ci/render.sh flake.nix flake.lock ':(exclude,glob)Hardware/**/*.md'; then
+            echo "::warning::boards changed on main since this run; not publishing"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f out
+          commit=$(git commit-tree "$(git write-tree --prefix=out/)" -m "Renders for $GITHUB_SHA")
+          git push --force origin "$commit:refs/heads/renders"
