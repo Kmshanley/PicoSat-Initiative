@@ -14,3 +14,6 @@ Test/devBoardTest/build/debug/build/CMakeFiles/cmake.check_cache
 *.prefs
 *.mk
 Test/devBoardTest/Debug/makefile
+
+# ci/render.sh output
+/out/
